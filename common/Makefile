@@ -35,6 +35,9 @@ obj-y += cmd_boot.o
 obj-$(CONFIG_CMD_BOOTM) += cmd_bootm.o bootm.o bootm_os.o
 obj-y += cmd_help.o
 obj-y += cmd_version.o
+obj-y += cmd_download.o
+obj-y += cmd_cboot.o
+obj-y += cmd_role.o
 
 # environment
 obj-y += env_attr.o
@@ -138,8 +141,8 @@ obj-$(CONFIG_CMD_MISC) += cmd_misc.o
 obj-$(CONFIG_CMD_MMC) += cmd_mmc.o
 obj-$(CONFIG_CMD_MMC_SPI) += cmd_mmc_spi.o
 obj-$(CONFIG_MP) += cmd_mp.o
-obj-$(CONFIG_CMD_MTDPARTS) += cmd_mtdparts.o
-obj-$(CONFIG_CMD_NAND) += cmd_nand.o
+#obj-$(CONFIG_CMD_MTDPARTS) += cmd_mtdparts.o
+#obj-$(CONFIG_CMD_NAND) += cmd_nand.o
 obj-$(CONFIG_CMD_NET) += cmd_net.o
 obj-$(CONFIG_CMD_ONENAND) += cmd_onenand.o
 obj-$(CONFIG_CMD_OTP) += cmd_otp.o
@@ -211,6 +214,8 @@ obj-$(CONFIG_UPDATE_TFTP) += update.o
 obj-$(CONFIG_USB_KEYBOARD) += usb_kbd.o
 obj-$(CONFIG_CMD_DFU) += cmd_dfu.o
 obj-$(CONFIG_CMD_GPT) += cmd_gpt.o
+obj-$(CONFIG_SPRD_LOG) += sprd_log.o
+obj-$(CONFIG_DTS_MEM_LAYOUT) += sprd_fdt_uboot_dts.o
 
 # Power
 obj-$(CONFIG_CMD_PMIC) += cmd_pmic.o
@@ -282,5 +287,13 @@ obj-y += command.o
 obj-y += s_record.o
 obj-y += xyzModem.o
 obj-y += cmd_disk.o
+
+ifdef CONFIG_DDR_BOOT
+obj-y += sprd_ddr_rw.o
+else
+obj-y += sprd_common_rw.o
+endif
+obj-$(CONFIG_UFS) += cmd_ufs.o
+obj-y += low_power_wa.o
 
 CFLAGS_env_embedded.o := -Wa,--no-warn -DENV_CRC=$(shell tools/envcrc 2>/dev/null)

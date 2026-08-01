@@ -35,6 +35,11 @@ typedef struct global_data {
 #if defined(CONFIG_LCD) || defined(CONFIG_VIDEO)
 	unsigned long fb_base;	/* Base address of framebuffer mem */
 #endif
+#ifdef CONFIG_SECBOOT
+  unsigned long arg_start_base;
+  unsigned long vbmeta_img_base;
+  unsigned long verify_base;
+#endif
 #if defined(CONFIG_POST) || defined(CONFIG_LOGBUFFER)
 	unsigned long post_log_word;  /* Record POST activities */
 	unsigned long post_log_res; /* success of POST test */
@@ -57,6 +62,9 @@ typedef struct global_data {
 	unsigned long ram_top;	/* Top address of RAM used by U-Boot */
 
 	unsigned long relocaddr;	/* Start address of U-Boot in RAM */
+#ifdef CONFIG_NO_RELOCATION
+	unsigned long no_relloc_malloc_addr;
+#endif
 	phys_size_t ram_size;	/* RAM size */
 	unsigned long mon_len;	/* monitor len */
 	unsigned long irq_sp;		/* irq stack pointer */
@@ -70,9 +78,12 @@ typedef struct global_data {
 	struct list_head uclass_root;	/* Head of core tree */
 #endif
 
-	const void *fdt_blob;	/* Our device tree, NULL if none */
-	void *new_fdt;		/* Relocated FDT */
-	unsigned long fdt_size;	/* Space reserved for relocated FDT */
+	const void *fdt_blob;		/* Our device tree, NULL if none */
+	void *new_fdt;			/* Relocated FDT */
+	unsigned long fdt_size;		/* Space reserved for relocated FDT */
+#ifdef CONFIG_OF_LIVE
+	struct device_node *of_root;
+#endif
 	struct jt_funcs *jt;		/* jump table */
 	char env_buf[32];	/* buffer for getenv() before reloc. */
 #ifdef CONFIG_TRACE
@@ -99,6 +110,7 @@ typedef struct global_data {
 #endif
 	struct udevice *cur_serial_dev;	/* current serial device */
 	struct arch_global_data arch;	/* architecture-specific data */
+	unsigned long boot_device; /* current boot device */
 } gd_t;
 #endif
 

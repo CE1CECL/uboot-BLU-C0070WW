@@ -18,6 +18,8 @@ void set_pgtable_section(u64 *page_table, u64 index, u64 section,
 	u64 value;
 
 	value = section | PMD_TYPE_SECT | PMD_SECT_AF;
+	if (MT_DEVICE_NGNRNE == memory_type)
+		value |= PMD_SECT_PXN | PMD_SECT_UXN;
 	value |= PMD_ATTRINDX(memory_type);
 	page_table[index] = value;
 }
@@ -31,7 +33,7 @@ static void mmu_setup(void)
 
 	/* Setup an identity-mapping for all spaces */
 	for (i = 0; i < (PGTABLE_SIZE >> 3); i++) {
-		set_pgtable_section(page_table, i, i << SECTION_SHIFT,
+		set_pgtable_section(page_table, i, (u64)i << SECTION_SHIFT,
 				    MT_DEVICE_NGNRNE);
 	}
 
@@ -39,9 +41,15 @@ static void mmu_setup(void)
 	for (i = 0; i < CONFIG_NR_DRAM_BANKS; i++) {
 		ulong start = bd->bi_dram[i].start;
 		ulong end = bd->bi_dram[i].start + bd->bi_dram[i].size;
+
+		if(end % (1 << SECTION_SHIFT))
+		{
+			end = end +(1 << SECTION_SHIFT);
+		}
+
 		for (j = start >> SECTION_SHIFT;
 		     j < end >> SECTION_SHIFT; j++) {
-			set_pgtable_section(page_table, j, j << SECTION_SHIFT,
+			set_pgtable_section(page_table, j, (u64)j << SECTION_SHIFT,
 					    MT_NORMAL);
 		}
 	}

@@ -64,10 +64,7 @@ save_boot_params_ret:
 #endif
 
 	/* the mask ROM code should have PLL and others stable */
-#ifndef CONFIG_SKIP_LOWLEVEL_INIT
 	bl	cpu_init_cp15
-	bl	cpu_init_crit
-#endif
 
 	bl	_main
 
@@ -123,6 +120,8 @@ ENTRY(cpu_init_cp15)
 	/*
 	 * disable MMU stuff and caches
 	 */
+	cmp	r1, #0x1a
+	beq update_hsctlr
 	mrc	p15, 0, r0, c1, c0, 0
 	bic	r0, r0, #0x00002000	@ clear bits 13 (--V-)
 	bic	r0, r0, #0x00000007	@ clear bits 2:0 (-CAM)
@@ -134,7 +133,24 @@ ENTRY(cpu_init_cp15)
 	orr	r0, r0, #0x00001000	@ set bit 12 (I) I-cache
 #endif
 	mcr	p15, 0, r0, c1, c0, 0
-
+	b 1f
+update_hsctlr:
+	mrc	p15, 4, r0, c1, c0, 0
+	bic	r0, r0, #0x00002000	@ clear bits 13 (--V-)
+	bic	r0, r0, #0x00000007	@ clear bits 2:0 (-CAM)
+	orr	r0, r0, #0x00000002	@ set bit 1 (--A-) Align
+	orr	r0, r0, #0x00000800	@ set bit 11 (Z---) BTB
+#ifdef CONFIG_SYS_ICACHE_OFF
+	bic	r0, r0, #0x00001000	@ clear bit 12 (I) I-cache
+#else
+	orr	r0, r0, #0x00001000	@ set bit 12 (I) I-cache
+#endif
+	mcr	p15, 4, r0, c1, c0, 0
+1:
+	/* Enable coherent requested to the processor.*/
+	mrc	p15, 0, r0, c1, c0, 1	@ read system control register
+	orr	r0, r0, #(0x1<<6)	@ set bit SMP
+	mcr	p15, 0, r0, c1, c0, 1	@ write system control register
 #ifdef CONFIG_ARM_ERRATA_716044
 	mrc	p15, 0, r0, c1, c0, 0	@ read system control register
 	orr	r0, r0, #1 << 11	@ set bit #11

@@ -40,11 +40,16 @@
 #include <post.h>
 #include <logbuff.h>
 #include <asm/sections.h>
+#include <chipram_env.h>
 
 #ifdef CONFIG_BITBANGMII
 #include <miiphy.h>
 #endif
 
+#ifdef CONFIG_UDC
+#include <udc.h>
+#include <chipram_env.h>
+#endif
 DECLARE_GLOBAL_DATA_PTR;
 
 ulong monitor_flash_len;
@@ -57,6 +62,15 @@ extern void dataflash_print_info(void);
 #if defined(CONFIG_HARD_I2C) || \
 	defined(CONFIG_SYS_I2C)
 #include <i2c.h>
+#endif
+
+#ifdef CONFIG_SPRD_LOG
+#ifndef CONFIG_DTS_MEM_LAYOUT
+LOG_BUFFER *p_log_buffer = (LOG_BUFFER *)LOG_BUFFER_ADDR;
+#else
+LOG_BUFFER *p_log_buffer = NULL;
+uint32_t log_buffer_enabled_flag = 0;
+#endif
 #endif
 
 /************************************************************************
@@ -92,6 +106,54 @@ static int init_baudrate(void)
 	gd->baudrate = getenv_ulong("baudrate", 10, CONFIG_BAUDRATE);
 	return 0;
 }
+
+#ifdef CONFIG_SPRD_LOG
+static int init_log_buffer(void)
+{
+#ifdef CONFIG_DTS_MEM_LAYOUT
+	unsigned long buf_base, buf_size;
+	get_buffer_base_size_from_dt("heap@8", &buf_base, &buf_size);
+
+	p_log_buffer = (LOG_BUFFER *)buf_base;
+	p_log_buffer->addr = (unsigned char *)ALIGN(buf_base + sizeof(LOG_BUFFER), 8);
+
+	//debug("dts log buffer size %lx\n", buf_size);
+	if (buf_size < LOG_BUFFER_SIZE + sizeof(LOG_BUFFER)) {
+		errorf("log buf size in uboot dts is too small\n");
+		return -1;
+	}
+#else
+	p_log_buffer->addr = LOG_BUFFER_START_ADDR;
+#endif
+
+	p_log_buffer->size = LOG_BUFFER_SIZE;
+	p_log_buffer->pointer = p_log_buffer->addr;
+	p_log_buffer->used = 0;
+	p_log_buffer->spare = p_log_buffer->size - p_log_buffer->used;
+
+	memset((void *)p_log_buffer->addr, 0, p_log_buffer->size);
+
+#ifdef CONFIG_DTS_MEM_LAYOUT
+	log_buffer_enabled_flag = 1;
+#endif
+
+	//debug("log base %lx, log buffer addr %x, log buffer size %x\n", p_log_buffer, p_log_buffer->addr, p_log_buffer->size);
+	return (0);
+}
+
+#ifdef CONFIG_DTS_MEM_LAYOUT
+static int get_log_buffer()
+{
+	unsigned long buf_base, buf_size;
+	get_buffer_base_size_from_dt("heap@8", &buf_base, &buf_size);
+	p_log_buffer = (LOG_BUFFER *)buf_base;
+	log_buffer_enabled_flag = 1;
+	debug("log base %p\n", p_log_buffer);
+
+	return 0;
+}
+#endif
+#endif
 
 static int display_banner(void)
 {
@@ -233,6 +295,9 @@ init_fnc_t *init_sequence[] = {
 	init_baudrate,		/* initialze baudrate settings */
 	serial_init,		/* serial communications setup */
 	console_init_f,		/* stage 1 init of console */
+#ifdef CONFIG_SPRD_LOG
+	init_log_buffer,	/* initialze sprd log buffer  */
+#endif
 	display_banner,		/* say that we are here */
 	print_cpuinfo,		/* display cpu info (and speed) */
 #if defined(CONFIG_DISPLAY_BOARDINFO)
@@ -345,11 +410,12 @@ void board_init_f(ulong bootflag)
 	gd->fb_base = CONFIG_FB_ADDR;
 #else
 	/* reserve memory for LCD display (always full pages) */
-	addr = lcd_setmem(addr);
-	gd->fb_base = addr;
+	/* addr = lcd_setmem(addr);
+	gd->fb_base = addr; */  //fb_base is probed from dts in sprdfb_probe function
 #endif /* CONFIG_FB_ADDR */
 #endif /* CONFIG_LCD */
 
+#ifndef CONFIG_NO_RELOCATION
 	/*
 	 * reserve memory for U-Boot code, data & bss
 	 * round down to next 4 kB limit
@@ -358,6 +424,7 @@ void board_init_f(ulong bootflag)
 	addr &= ~(4096 - 1);
 
 	debug("Reserving %ldk for U-Boot at: %08lx\n", gd->mon_len >> 10, addr);
+#endif
 
 #ifndef CONFIG_SPL_BUILD
 	/*
@@ -366,6 +433,9 @@ void board_init_f(ulong bootflag)
 	addr_sp = addr - TOTAL_MALLOC_LEN;
 	debug("Reserving %dk for malloc() at: %08lx\n",
 			TOTAL_MALLOC_LEN >> 10, addr_sp);
+#ifdef CONFIG_NO_RELOCATION
+	gd->no_relloc_malloc_addr = addr_sp;
+#endif
 	/*
 	 * (permanently) allocate a Board Info struct
 	 * and a permanent copy of the "global" data
@@ -434,9 +504,16 @@ void board_init_f(ulong bootflag)
 	dram_init_banksize();
 	display_dram_config();	/* and display it */
 
+#ifndef CONFIG_NO_RELOCATION
 	gd->relocaddr = addr;
-	gd->start_addr_sp = addr_sp;
 	gd->reloc_off = addr - (ulong)&_start;
+#else
+	gd->relocaddr = (ulong)&_start;
+	gd->reloc_off = gd->relocaddr - (ulong)&_start;
+#endif
+
+	gd->start_addr_sp = addr_sp;
+
 	debug("relocation Offset is: %08lx\n", gd->reloc_off);
 	if (new_fdt) {
 		memcpy(new_fdt, gd->fdt_blob, fdt_size);
@@ -490,13 +567,20 @@ static void display_fdt_model(const void *blob)
  *
  ************************************************************************
  */
-
+extern uint32_t uboot_start_time;
+extern uint32_t SCI_GetTickCount(void);
 void board_init_r(gd_t *id, ulong dest_addr)
 {
 	ulong malloc_start;
 #if !defined(CONFIG_SYS_NO_FLASH)
 	ulong flash_size;
 #endif
+
+#if defined(CONFIG_SPRD_LOG) && defined(CONFIG_DTS_MEM_LAYOUT)
+	get_log_buffer();
+#endif
+
+	uboot_start_time = SCI_GetTickCount();
 
 	gd->flags |= GD_FLG_RELOC;	/* tell others: relocation done */
 	bootstage_mark_name(BOOTSTAGE_ID_START_UBOOT_R, "board_init_r");
@@ -529,7 +613,11 @@ void board_init_r(gd_t *id, ulong dest_addr)
 #endif
 
 	/* The Malloc area is immediately below the monitor copy in DRAM */
+#ifndef CONFIG_NO_RELOCATION
 	malloc_start = dest_addr - TOTAL_MALLOC_LEN;
+#else
+	malloc_start = gd->no_relloc_malloc_addr;
+#endif
 	mem_malloc_init (malloc_start, TOTAL_MALLOC_LEN);
 
 #ifdef CONFIG_ARCH_EARLY_INIT_R
@@ -573,9 +661,23 @@ void board_init_r(gd_t *id, ulong dest_addr)
 	onenand_init();
 #endif
 
+#ifndef CONFIG_ZEBU
 #ifdef CONFIG_GENERIC_MMC
-	puts("MMC:   ");
 	mmc_initialize(gd->bd);
+#endif
+
+#if defined(CONFIG_BLK_DEV_BOOT)
+	gd->boot_device = get_bootdevice();
+	if (gd->boot_device == BOOT_DEVICE_UFS)
+		ufs_init();
+	else if (gd->boot_device == BOOT_DEVICE_EMMC)
+		board_mmc_initialize(gd->bd);
+#else
+#ifdef CONFIG_EMMC_BOOT
+	gd->boot_device = BOOT_DEVICE_EMMC;
+	board_mmc_initialize(gd->bd);
+#endif
+#endif
 #endif
 
 #ifdef CONFIG_CMD_SCSI
@@ -594,10 +696,36 @@ void board_init_r(gd_t *id, ulong dest_addr)
 	else
 		set_default_env(NULL);
 
+#ifdef CONFIG_UDC
+        boot_mode_t boot_role;
+        chipram_env_t* cr_env = get_chipram_env();
+        boot_role = cr_env->mode;
+        if(boot_role == BOOTLOADER_MODE_DOWNLOAD)
+        {
+                printf("%s: download mode\r\n");
+        }
+        else
+               udc_create( (char*)UDC_MEM_ADDR );
+	
+#ifdef CONFIG_UDC_PINMAP	
+        if(boot_role == BOOTLOADER_MODE_DOWNLOAD)
+        {
+                printf("%s: download mode\r\n");
+        }
+        else
+	        udc_pinmap_create(SEC_PINMAP);
+#endif
+
+#endif
+
 #if defined(CONFIG_CMD_PCI) || defined(CONFIG_PCI)
 	arm_pci_init();
 #endif
 
+#if defined(CONFIG_OF_CONTROL)
+	extern int fdt_fixup_memory_region(void *fdt, int *auto_mem_num_p);
+	fdt_fixup_memory_region(gd->fdt_blob, NULL);
+#endif
 	stdio_init();	/* get the devices list going. */
 
 	jumptable_init();
@@ -678,6 +806,9 @@ void board_init_r(gd_t *id, ulong dest_addr)
 	}
 #endif
 
+	/* initialize uboot log */
+	init_write_log();
+
 	/* main_loop() can return to retry autoboot, if so just run it again. */
 	for (;;) {
 		main_loop();
@@ -685,3 +816,4 @@ void board_init_r(gd_t *id, ulong dest_addr)
 
 	/* NOTREACHED - no way out of command loop except booting */
 }
+

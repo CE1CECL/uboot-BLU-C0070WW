@@ -77,6 +77,8 @@ typedef volatile unsigned char	vu_char;
 #include <asm/arch/hardware.h>
 #endif
 
+#include <sprd_log.h>
+
 #include <part.h>
 #include <flash.h>
 #include <image.h>
@@ -103,14 +105,23 @@ typedef volatile unsigned char	vu_char;
  * computed by a preprocessor in the best case, allowing for the best
  * optimization.
  */
-#define debug_cond(cond, fmt, args...)			\
-	do {						\
-		if (cond)				\
+#define debug_cond(cond, fmt, args...)		\
+	do {					\
+		if (cond)			\
 			printf(pr_fmt(fmt), ##args);	\
 	} while (0)
 
 #define debug(fmt, args...)			\
 	debug_cond(_DEBUG, fmt, ##args)
+
+#ifdef DEBUG
+#define debugf(fmt, args...) do { printf("%s(): ", __func__); printf(fmt, ##args); } while (0)
+#else
+#define debugf(fmt, args...)
+#endif
+#define errorf(fmt, args...) do { printf("Error!%s(): ", __func__); printf(fmt, ##args); } while (0)
+/* Show a message if not in SPL */
+#define warn_non_spl(fmt, args...)			\
 
 /*
  * An assertion is run-time check done in debug mode only. If DEBUG is not
@@ -458,6 +469,8 @@ int board_late_init (void);
 int board_postclk_init (void); /* after clocks/timebase, before env/serial */
 int board_early_init_r (void);
 void board_poweroff (void);
+phys_size_t get_real_ram_size(void);
+
 
 #if defined(CONFIG_SYS_DRAM_TEST)
 int testdram(void);
